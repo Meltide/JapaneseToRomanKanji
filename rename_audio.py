@@ -742,13 +742,60 @@ def default_history_path(folder: Path) -> Path:
     return folder / "rename_history.jsonl"
 
 
-def make_history_record(original: Path, new: Path, keep_original: bool) -> dict:
+def _portable_path(path: Path, base_dir: Path) -> str:
+    """Store a path relative to the log's folder when possible."""
+    absolute = path.resolve()
+    try:
+        return absolute.relative_to(base_dir.resolve()).as_posix()
+    except ValueError:
+        try:
+            return Path(os.path.relpath(absolute, base_dir.resolve())).as_posix()
+        except ValueError:
+            # Different drive: no portable relative form is available.
+            return str(absolute)
+
+
+def make_history_record(
+    original: Path,
+    new: Path,
+    keep_original: bool,
+    base_dir: Path,
+) -> dict:
     return {
+        "version": 2,
         "time": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "original": str(original.resolve()),
-        "new": str(new.resolve()),
+        "original": _portable_path(original, base_dir),
+        "new": _portable_path(new, base_dir),
         "keep_original": bool(keep_original),
     }
+
+
+def resolve_history_path(raw: str, base_dir: Path) -> Path:
+    """Resolve a v2 relative path, with a fallback for old absolute records."""
+    path = Path(raw)
+    if not path.is_absolute():
+        return (base_dir / path).resolve()
+
+    if path.exists():
+        return path
+
+    # Old logs stored absolute paths.  First try replacing the drive/root
+    # (I:\Music\... -> K:\Music\...), which covers a moved USB drive.
+    if path.anchor:
+        try:
+            candidate = Path(base_dir.anchor) / path.relative_to(path.anchor)
+            if candidate.exists():
+                return candidate
+        except ValueError:
+            pass
+
+    # Last resort: find the longest suffix that exists under the log folder.
+    parts = path.parts
+    for index in range(1, len(parts)):
+        candidate = base_dir.joinpath(*parts[index:])
+        if candidate.exists():
+            return candidate
+    return path
 
 
 def read_history(path: Path) -> list[dict]:
@@ -781,9 +828,10 @@ def restore_history(
     errors: list[str] = []
     actions: list[tuple[str, Path, Path, str]] = []
 
+    base_dir = path.parent
     for record in reversed(records):
-        original = Path(record["original"])
-        new = Path(record["new"])
+        original = resolve_history_path(record["original"], base_dir)
+        new = resolve_history_path(record["new"], base_dir)
         if not new.exists():
             skipped += 1
             actions.append(("skip", new, original, "新文件不存在"))
@@ -1000,7 +1048,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         renamed += 1
         if history_file is not None:
             try:
-                record = make_history_record(path, target, args.keep_original)
+                record = make_history_record(
+                    path, target, args.keep_original, log_path.parent
+                )
                 history_file.write(json.dumps(record, ensure_ascii=False) + "\n")
                 history_file.flush()
             except OSError as exc:

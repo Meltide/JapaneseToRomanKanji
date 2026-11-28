@@ -255,7 +255,7 @@ class AudioRenamerApp:
         )
         self.clear_button.pack(side="left", padx=(8, 0))
         self.restore_button = ttk.Button(
-            actions, text="还原记录...", command=self.start_restore
+            actions, text="恢复原曲名...", command=self.start_restore
         )
         self.restore_button.pack(side="left", padx=(8, 0))
         ttk.Label(
@@ -528,7 +528,9 @@ class AudioRenamerApp:
                     if target.exists() and target != row.source:
                         target = unique_target(target)
                     row.source.rename(target)
-                    record = make_history_record(row.source, target, keep_original)
+                    record = make_history_record(
+                        row.source, target, keep_original, log_path.parent
+                    )
                     history_file.write(json.dumps(record, ensure_ascii=False) + "\n")
                     history_file.flush()
                     renamed += 1
@@ -617,9 +619,24 @@ class AudioRenamerApp:
         if self.busy:
             return
         folder_text = self.folder_var.get().strip()
+        folder = Path(folder_text) if folder_text else None
+
+        if folder is not None and folder.is_dir():
+            default_log = default_history_path(folder)
+            if default_log.is_file():
+                if not messagebox.askyesno(
+                    "发现更改记录",
+                    f"检测到当前文件夹下有更改记录：\n{default_log.name}\n\n"
+                    "是否按这个记录恢复原曲名？",
+                ):
+                    return
+                log_path = default_log
+                self._start_restore_worker(log_path)
+                return
+
         initial: dict = {}
-        if folder_text and Path(folder_text).is_dir():
-            initial["initialdir"] = folder_text
+        if folder is not None and folder.is_dir():
+            initial["initialdir"] = str(folder)
             initial["initialfile"] = "rename_history.jsonl"
         selected = filedialog.askopenfilename(
             title="选择更改记录",
@@ -633,13 +650,16 @@ class AudioRenamerApp:
             messagebox.showerror("记录文件无效", f"文件不存在：\n{log_path}")
             return
         if not messagebox.askyesno(
-            "确认还原",
-            "将按照记录从新文件名还原为原文件名。\n\n"
+            "确认恢复",
+            "将按照记录从新文件名恢复为原文件名。\n\n"
             "如果原文件名已经存在，对应记录会被跳过。确定继续吗？",
         ):
             return
+        self._start_restore_worker(log_path)
+
+    def _start_restore_worker(self, log_path: Path) -> None:
         self._set_busy(True)
-        self._set_status("正在按记录还原文件名……")
+        self._set_status("正在按记录恢复原曲名……")
         threading.Thread(
             target=self._restore_worker, args=(log_path,), daemon=True
         ).start()
@@ -668,21 +688,21 @@ class AudioRenamerApp:
     ) -> None:
         self._set_busy(False)
         self._set_status(
-            f"还原完成：成功 {restored} 个，跳过 {skipped} 个，失败 {failed} 个。"
+            f"恢复完成：成功 {restored} 个，跳过 {skipped} 个，失败 {failed} 个。"
         )
         if failed:
             detail = "\n".join(errors[:10])
             if len(errors) > 10:
                 detail += f"\n……另有 {len(errors) - 10} 个错误"
             messagebox.showwarning(
-                "还原完成",
+                "恢复完成",
                 f"成功 {restored} 个，跳过 {skipped} 个，失败 {failed} 个。\n\n"
                 f"{detail}\n\n记录：{log_path}",
             )
         else:
             messagebox.showinfo(
-                "还原完成",
-                f"成功还原 {restored} 个文件，跳过 {skipped} 个。\n\n"
+                "恢复完成",
+                f"成功恢复 {restored} 个文件，跳过 {skipped} 个。\n\n"
                 f"记录：{log_path}",
             )
         folder_text = self.folder_var.get().strip()

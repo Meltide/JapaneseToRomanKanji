@@ -8,6 +8,7 @@ from pathlib import Path
 from rename_audio import (
     compose_output_name,
     make_history_record,
+    resolve_history_path,
     restore_history,
 )
 
@@ -41,7 +42,12 @@ class HistoryTests(unittest.TestCase):
             original.rename(new)
 
             log = folder / "rename_history.jsonl"
-            record = make_history_record(original, new, keep_original=False)
+            record = make_history_record(
+                original, new, keep_original=False, base_dir=folder
+            )
+            self.assertEqual(record["version"], 2)
+            self.assertEqual(record["original"], "夜桜街道.mp3")
+            self.assertEqual(record["new"], "夜樱街道.mp3")
             log.write_text(
                 json.dumps(record, ensure_ascii=False) + "\n",
                 encoding="utf-8",
@@ -55,6 +61,20 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(restored[0], 1)
             self.assertTrue(original.exists())
             self.assertFalse(new.exists())
+
+    def test_old_absolute_path_is_rebased(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as tmp:
+            folder = Path(tmp)
+            nested = folder / "sub"
+            nested.mkdir()
+            current = nested / "song.mp3"
+            current.write_bytes(b"")
+
+            old_path = "Z:\\Music\\东方\\sub\\song.mp3"
+            self.assertEqual(
+                resolve_history_path(old_path, folder),
+                current.resolve(),
+            )
 
 
 if __name__ == "__main__":

@@ -124,6 +124,45 @@ class NoLoanwordTests(unittest.TestCase):
         self.assertEqual(self.converter.convert_stem("もこ"), "Moko")
 
 
+class VocaloidNameTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.converter = Converter()
+
+    def test_main_vocaloid_names(self) -> None:
+        cases = {
+            "初音ミク": "初音Miku",
+            "鏡音リン": "镜音Rin",
+            "鏡音レン": "镜音Ren",
+            "巡音ルカ": "巡音Luka",
+            "弱音ハク": "弱音Haku",
+            "亞北ネル": "亚北Neru",
+            "重音テト": "重音Teto",
+            "結月ゆかり": "结月Yukari",
+            "弦巻マキ": "弦卷Maki",
+            "東北きりたん": "东北Kiritan",
+            "東北イタコ": "东北Itako",
+            "音街ウナ": "音街Una",
+            "神威がくぽ": "神威Gakupo",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.converter.convert_stem(source), expected)
+
+    def test_ascii_and_katakana_aliases(self) -> None:
+        cases = {
+            "グミ": "GUMI",
+            "イア": "IA",
+            "リリィ": "Lily",
+            "フカセ": "Fukase",
+            "マユ": "MAYU",
+            "カル": "CUL",
+            "メイコ": "Meiko",
+            "カイト": "Kaito",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.converter.convert_stem(source), expected)
+
+
 class UnitTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
