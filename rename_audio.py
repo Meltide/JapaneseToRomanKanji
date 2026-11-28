@@ -50,6 +50,12 @@ DEFAULT_EXTENSIONS = (
     ".wma", ".aiff", ".aif", ".ape", ".alac", ".dsf", ".dff",
 )
 
+DEFAULT_OUTPUT_FORMAT = "{kanji}{roman}"
+
+FORMAT_TOKEN_RE = re.compile(r"\{(kanji|roman|Roman|original)\}")
+FORMAT_CONTENT_RE = re.compile(r"\{(?:kanji|roman|Roman)\}")
+FORMAT_UNKNOWN_RE = re.compile(r"\{[^{}]+\}")
+
 # Particles whose pronunciation differs from their kana spelling.
 PARTICLE_READINGS = {
     "は": "wa",
@@ -156,6 +162,123 @@ class Piece:
     kind: str  # kanji | romaji | literal | space
 
 
+def validate_output_format(output_format: str) -> None:
+    """Validate a filename format containing the supported placeholders."""
+    if not output_format.strip():
+        raise ValueError("输出格式不能为空")
+    if "{roman}" in output_format and "{Roman}" in output_format:
+        raise ValueError("不能同时使用 {roman} 和 {Roman}")
+    if not FORMAT_TOKEN_RE.search(output_format):
+        raise ValueError(
+            "输出格式必须包含 {kanji}、{roman}、{Roman} 或 {original} 中的至少一个"
+        )
+    leftover = FORMAT_TOKEN_RE.sub("", output_format)
+    unknown = FORMAT_UNKNOWN_RE.search(leftover)
+    if unknown:
+        raise ValueError(f"未知占位符：{unknown.group(0)}")
+
+
+def _append_boundary(out: list[str], separator: str) -> None:
+    if not separator:
+        return
+    if separator.isspace():
+        if not out or out[-1].endswith((" ", "\t")):
+            return
+    out.append(separator)
+
+
+def _next_included_kind(
+    pieces: Sequence[Piece], start: int, include_kanji: bool, include_roman: bool
+) -> str | None:
+    for piece in pieces[start:]:
+        if piece.kind == "kanji" and not include_kanji:
+            continue
+        if piece.kind == "romaji" and not include_roman:
+            continue
+        return piece.kind
+    return None
+
+
+def format_pieces(
+    pieces: Sequence[Piece],
+    output_format: str,
+    original_stem: str,
+) -> str:
+    """Render converted pieces according to the user's format template.
+
+    Placeholders select which converted parts are kept and control roman
+    spacing; they do not reorder the original token sequence.
+    """
+    validate_output_format(output_format)
+
+    content_matches = [
+        match for match in FORMAT_TOKEN_RE.finditer(output_format)
+        if match.group(1) in ("kanji", "roman", "Roman")
+    ]
+    if not content_matches:
+        return output_format.replace("{original}", original_stem).strip()
+
+    first_start = content_matches[0].start()
+    last_end = content_matches[-1].end()
+    prefix = output_format[:first_start].replace("{original}", original_stem)
+    suffix = output_format[last_end:].replace("{original}", original_stem)
+    between = output_format[first_start:last_end].replace(
+        "{original}", original_stem
+    )
+    separator = FORMAT_CONTENT_RE.sub("", between)
+
+    include_kanji = "{kanji}" in output_format
+    include_roman = "{roman}" in output_format or "{Roman}" in output_format
+    compact_roman = "{Roman}" in output_format
+
+    out: list[str] = []
+    previous_kind: str | None = None
+    for index, piece in enumerate(pieces):
+        if piece.kind == "kanji" and not include_kanji:
+            continue
+        if piece.kind == "romaji" and not include_roman:
+            continue
+
+        if piece.kind == "space":
+            if (
+                compact_roman
+                and previous_kind == "romaji"
+                and _next_included_kind(
+                    pieces, index + 1, include_kanji, include_roman
+                ) == "romaji"
+            ):
+                continue
+            out.append(piece.text)
+            previous_kind = "space"
+            continue
+
+        if piece.kind == "romaji":
+            if previous_kind == "romaji":
+                if (
+                    not compact_roman
+                    and out
+                    and not out[-1].endswith((" ", "\t"))
+                ):
+                    out.append(" ")
+            elif previous_kind == "kanji":
+                _append_boundary(out, separator)
+            out.append(piece.text)
+            previous_kind = "romaji"
+            continue
+
+        if piece.kind == "kanji":
+            if previous_kind == "romaji":
+                _append_boundary(out, separator)
+            out.append(piece.text)
+            previous_kind = "kanji"
+            continue
+
+        out.append(piece.text)
+        previous_kind = "literal"
+
+    return (prefix + "".join(out) + suffix).strip()
+
+
 @dataclass
 class Converter:
     data_dir: Path = DATA_DIR
@@ -197,7 +320,11 @@ class Converter:
 
     # -- public API ---------------------------------------------------------
 
-    def convert_stem(self, stem: str) -> str:
+    def convert_stem(
+        self,
+        stem: str,
+        output_format: str = DEFAULT_OUTPUT_FORMAT,
+    ) -> str:
         """Convert a filename stem (without extension)."""
         # Half-width katakana (ﾏｲﾝﾄﾞ) is common in older Japanese filenames.
         if any("\uff66" <= ch <= "\uff9d" for ch in stem):
@@ -209,13 +336,17 @@ class Converter:
                 pieces.extend(self._literal_pieces(span))
                 continue
             pieces.extend(self._convert_japanese_span(span))
-        return self._join_pieces(pieces)
+        return format_pieces(pieces, output_format, stem)
 
-    def convert_filename(self, filename: str) -> str:
+    def convert_filename(
+        self,
+        filename: str,
+        output_format: str = DEFAULT_OUTPUT_FORMAT,
+    ) -> str:
         path = Path(filename)
         suffix = path.suffix
         stem = filename[: -len(suffix)] if suffix else filename
-        return self.convert_stem(stem) + suffix
+        return self.convert_stem(stem, output_format) + suffix
 
     # -- span / token handling ---------------------------------------------
 
@@ -653,30 +784,6 @@ class Converter:
             return self._romanize_kana(first)
         return ""
 
-    # -- assembly -----------------------------------------------------------
-
-    @staticmethod
-    def _join_pieces(pieces: Sequence[Piece]) -> str:
-        out: list[str] = []
-        prev_kind: str | None = None
-        for piece in pieces:
-            if not piece.text:
-                continue
-            if piece.kind == "space":
-                out.append(piece.text)
-                prev_kind = "space"
-                continue
-            if piece.kind == "romaji":
-                if prev_kind == "romaji" and out and not out[-1].endswith((" ", "\t")):
-                    out.append(" ")
-                out.append(piece.text)
-                prev_kind = "romaji"
-                continue
-            out.append(piece.text)
-            prev_kind = piece.kind
-        return "".join(out)
-
-
 # ---------------------------------------------------------------------------
 # Filename safety / collisions
 
@@ -712,32 +819,6 @@ def unique_target(target: Path) -> Path:
     raise RuntimeError(f"无法为 {target} 找到不冲突的文件名")
 
 
-def compose_output_name(
-    original_filename: str,
-    converted_filename: str,
-    keep_original: bool,
-) -> str:
-    """Return the final filename, optionally as 原名（转换后）.ext."""
-    if not keep_original:
-        return converted_filename
-
-    original_suffix = Path(original_filename).suffix
-    converted_suffix = Path(converted_filename).suffix
-    original_stem = (
-        original_filename[:-len(original_suffix)]
-        if original_suffix
-        else original_filename
-    )
-    converted_stem = (
-        converted_filename[:-len(converted_suffix)]
-        if converted_suffix
-        else converted_filename
-    )
-    if original_stem == converted_stem:
-        return converted_filename
-    return f"{original_stem}（{converted_stem}）{converted_suffix}"
-
-
 def default_history_path(folder: Path) -> Path:
     return folder / "rename_history.jsonl"
 
@@ -758,7 +839,7 @@ def _portable_path(path: Path, base_dir: Path) -> str:
 def make_history_record(
     original: Path,
     new: Path,
-    keep_original: bool,
+    output_format: str,
     base_dir: Path,
 ) -> dict:
     return {
@@ -766,7 +847,7 @@ def make_history_record(
         "time": datetime.now().astimezone().isoformat(timespec="seconds"),
         "original": _portable_path(original, base_dir),
         "new": _portable_path(new, base_dir),
-        "keep_original": bool(keep_original),
+        "format": output_format,
     }
 
 
@@ -897,9 +978,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument("--apply", action="store_true", help="真正重命名（默认只预览）")
     mode.add_argument("--dry-run", action="store_true", help="只预览（默认行为）")
     parser.add_argument(
+        "--format",
+        default=DEFAULT_OUTPUT_FORMAT,
+        help=(
+            "输出格式，可用 {kanji}、{roman}、{Roman}、{original}；"
+            f"默认 {DEFAULT_OUTPUT_FORMAT}"
+        ),
+    )
+    parser.add_argument(
         "--keep-original",
         action="store_true",
-        help="新文件名保留原曲名：原名（转换后）.扩展名",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--log",
@@ -968,6 +1057,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not folder.exists() or not folder.is_dir():
         parser.error(f"文件夹不存在或不是目录：{folder}")
 
+    if args.keep_original:
+        if args.format != DEFAULT_OUTPUT_FORMAT:
+            parser.error("--keep-original 不能和 --format 同时使用")
+        args.format = "{kanji}{roman} ({original})"
+
+    try:
+        validate_output_format(args.format)
+    except ValueError as exc:
+        parser.error(str(exc))
+
     extensions = {
         ("." + ext.strip().lstrip(".")).lower()
         for ext in args.extensions.split(",")
@@ -1013,10 +1112,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     for path in files:
         old_name = path.name
         try:
-            converted_name = converter.convert_filename(old_name)
-            new_name = safe_filename(
-                compose_output_name(old_name, converted_name, args.keep_original)
-            )
+            converted_name = converter.convert_filename(old_name, args.format)
+            new_name = safe_filename(converted_name)
         except Exception as exc:  # keep processing other files
             failed += 1
             print(f"[转换失败] {path}: {exc}", file=sys.stderr)
@@ -1049,7 +1146,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if history_file is not None:
             try:
                 record = make_history_record(
-                    path, target, args.keep_original, log_path.parent
+                    path, target, args.format, log_path.parent
                 )
                 history_file.write(json.dumps(record, ensure_ascii=False) + "\n")
                 history_file.flush()

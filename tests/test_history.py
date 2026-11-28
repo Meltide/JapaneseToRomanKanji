@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 
 from rename_audio import (
-    compose_output_name,
     make_history_record,
     resolve_history_path,
     restore_history,
@@ -14,25 +13,6 @@ from rename_audio import (
 
 
 class HistoryTests(unittest.TestCase):
-    def test_compose_keep_original(self) -> None:
-        self.assertEqual(
-            compose_output_name(
-                "魔理沙は大変なものを盗んでいきました.mp3",
-                "魔理沙Wa大变Na Mono Wo盗N De Iki Mashita.mp3",
-                True,
-            ),
-            "魔理沙は大変なものを盗んでいきました"
-            "（魔理沙Wa大变Na Mono Wo盗N De Iki Mashita）.mp3",
-        )
-        self.assertEqual(
-            compose_output_name("夜桜街道.mp3", "夜樱街道.mp3", False),
-            "夜樱街道.mp3",
-        )
-        self.assertEqual(
-            compose_output_name("夜桜街道.mp3", "夜桜街道.mp3", True),
-            "夜桜街道.mp3",
-        )
-
     def test_restore_history(self) -> None:
         with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as tmp:
             folder = Path(tmp)
@@ -43,9 +23,10 @@ class HistoryTests(unittest.TestCase):
 
             log = folder / "rename_history.jsonl"
             record = make_history_record(
-                original, new, keep_original=False, base_dir=folder
+                original, new, output_format="{kanji}{roman}", base_dir=folder
             )
             self.assertEqual(record["version"], 2)
+            self.assertEqual(record["format"], "{kanji}{roman}")
             self.assertEqual(record["original"], "夜桜街道.mp3")
             self.assertEqual(record["new"], "夜樱街道.mp3")
             log.write_text(

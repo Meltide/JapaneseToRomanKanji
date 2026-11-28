@@ -37,16 +37,20 @@ class GuiLogicTests(unittest.TestCase):
             )
             self.assertEqual(by_name["マインドブランド.mp3"].tag, "collision")
 
-    def test_preview_keep_original(self) -> None:
+    def test_preview_original_format(self) -> None:
         with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as tmp:
             folder = Path(tmp)
             (folder / "夜桜街道 - 沙紗飛鳥.mp3").write_bytes(b"")
             rows = build_preview_rows(
-                folder, False, {".mp3"}, self.converter, keep_original=True
+                folder,
+                False,
+                {".mp3"},
+                self.converter,
+                output_format="{kanji}{roman} ({original})",
             )
             self.assertEqual(
                 rows[0].target.name,
-                "夜桜街道 - 沙紗飛鳥（夜樱街道 - 沙纱飞鸟）.mp3",
+                "夜樱街道 - 沙纱飞鸟 (夜桜街道 - 沙紗飛鳥).mp3",
             )
 
 

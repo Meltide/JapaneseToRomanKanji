@@ -54,7 +54,7 @@ GUI 支持：
 - 选择文件夹、递归子文件夹；
 - 预览原文件名和新文件名；
 - 切换「片假名只转罗马音」模式；
-- 保留原曲名（原名（转换后））；
+- 自定义输出格式（`{kanji}`、`{roman}`、`{Roman}`、`{original}`）；
 - 自定义扩展名和名称覆盖表；
 - 确认后批量重命名，自动处理重名冲突；
 - 自动写入更改记录，并可从记录恢复原曲名；
@@ -82,20 +82,31 @@ python rename_audio.py "D:\Music\东方" --apply
 python rename_audio.py "D:\Music\东方" --recursive --apply
 ```
 
-### 保留原曲名
+### 输出格式
 
-`--keep-original` 会把新文件名写成「原曲名（转换后）」：
+用 `--format` 自定义文件名格式，支持：
+
+- `{kanji}`：保留的汉字部分；
+- `{roman}`：罗马音，单词之间用空格分隔；
+- `{Roman}`：罗马音，用大小写分隔，单词之间不加空格；
+- `{original}`：原曲名。
+
+默认格式是 `{kanji}{roman}`：
+
+| 格式 | 示例输出 |
+| --- | --- |
+| `{kanji}{roman}` | `Cirno No Perfect Sansuu教室 - miko.flac` |
+| `{kanji} {roman}` | `Cirno No Perfect Sansuu 教室 - miko.flac` |
+| `{kanji}{Roman}` | `CirnoNoPerfectSansuu教室 - miko.flac` |
+| `{kanji}{roman} ({original})` | `Cirno No Perfect Sansuu教室 - miko (チルノのパーフェクトさんすう教室 - miko).flac` |
+
+命令行示例：
 
 ```powershell
-python rename_audio.py "D:\Music\东方" --keep-original --apply
+python rename_audio.py "D:\Music\东方" --format "{kanji}{roman} ({original})" --apply
 ```
 
-例如：
-
-```text
-夜桜街道 - 沙紗飛鳥.mp3
-→ 夜桜街道 - 沙紗飛鳥（夜樱街道 - 沙纱飞鸟）.mp3
-```
+GUI 的「输出格式」输入框使用同样的语法。占位符决定保留哪些部分以及汉字/罗马音之间的分隔方式，不会改变原曲名中的先后顺序。
 
 ### 更改记录与还原
 
@@ -166,7 +177,7 @@ python rename_audio.py "D:\Music" --overrides my_names.json --apply
 其他选项：
 
 ```text
---keep-original                     新文件名保留原曲名：原名（转换后）.扩展名
+--format FORMAT                     输出格式，默认 {kanji}{roman}
 --log PATH                          指定更改记录文件
 --restore LOG                       按记录反向还原（默认预览，配合 --apply 执行）
 --no-loanwords, --katakana-romaji   片假名只转罗马音，不还原为英语/外来语
@@ -252,7 +263,7 @@ python -m PyInstaller --noconfirm --clean JapaneseAudioRenamer.spec
 python -m unittest discover -s tests -v
 ```
 
-测试覆盖了上面的示例，以及 GB2312 汉字检查、日文新字体映射、国字读音、平假名分词、助词、片假名复合词、VOCALOID 名称、`--no-loanwords` 模式、保留原曲名、更改记录还原、半角片假名、文件名安全处理和 GUI 预览逻辑
+测试覆盖了上面的示例，以及 GB2312 汉字检查、日文新字体映射、国字读音、平假名分词、助词、片假名复合词、VOCALOID 名称、`--no-loanwords` 模式、输出格式模板、更改记录还原、半角片假名、文件名安全处理和 GUI 预览逻辑
 
 ## 已知限制
 

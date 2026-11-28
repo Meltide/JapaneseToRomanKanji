@@ -19,14 +19,15 @@ from tkinter import filedialog, font as tkfont, messagebox, ttk
 
 from rename_audio import (
     DEFAULT_EXTENSIONS,
+    DEFAULT_OUTPUT_FORMAT,
     Converter,
-    compose_output_name,
     default_history_path,
     iter_audio_files,
     make_history_record,
     restore_history,
     safe_filename,
     unique_target,
+    validate_output_format,
 )
 
 
@@ -63,15 +64,15 @@ def build_preview_rows(
     recursive: bool,
     extensions: set[str],
     converter: Converter,
-    keep_original: bool = False,
+    output_format: str = DEFAULT_OUTPUT_FORMAT,
 ) -> list[PreviewRow]:
     rows: list[PreviewRow] = []
     for source in iter_audio_files(folder, recursive, extensions):
         try:
-            converted_name = converter.convert_filename(source.name)
-            new_name = safe_filename(
-                compose_output_name(source.name, converted_name, keep_original)
+            converted_name = converter.convert_filename(
+                source.name, output_format
             )
+            new_name = safe_filename(converted_name)
             if new_name == source.name:
                 rows.append(
                     PreviewRow(source, new_name, source, "跳过（无需转换）", "skip")
@@ -121,7 +122,7 @@ class AudioRenamerApp:
         self.folder_var = tk.StringVar()
         self.recursive_var = tk.BooleanVar(value=False)
         self.no_loanwords_var = tk.BooleanVar(value=False)
-        self.keep_original_var = tk.BooleanVar(value=False)
+        self.format_var = tk.StringVar(value=DEFAULT_OUTPUT_FORMAT)
         self.extensions_var = tk.StringVar(value=",".join(DEFAULT_EXTENSIONS))
         self.overrides_var = tk.StringVar()
         self.status_var = tk.StringVar(value="请选择音频文件夹，然后点击「扫描预览」。")
@@ -193,32 +194,39 @@ class AudioRenamerApp:
         )
         self.no_loanwords_check.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
-        self.keep_original_check = ttk.Checkbutton(
+        ttk.Label(options, text="输出格式").grid(
+            row=2, column=0, sticky="w", pady=(8, 0)
+        )
+        self.format_entry = ttk.Entry(options, textvariable=self.format_var)
+        self.format_entry.grid(
+            row=2, column=1, columnspan=2, sticky="ew", padx=(8, 0), pady=(8, 0)
+        )
+        ttk.Label(
             options,
-            text="保留原曲名：原名（转换后）",
-            variable=self.keep_original_var,
-        )
-        self.keep_original_check.grid(
-            row=2, column=0, columnspan=2, sticky="w", pady=(4, 0)
-        )
+            text=(
+                "可用 {kanji}、{roman}、{Roman}、{original}；"
+                "默认 {kanji}{roman}"
+            ),
+            foreground="#666666",
+        ).grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
 
         ttk.Label(options, text="扩展名").grid(
-            row=3, column=0, sticky="w", pady=(8, 0)
+            row=4, column=0, sticky="w", pady=(8, 0)
         )
         self.extensions_entry = ttk.Entry(options, textvariable=self.extensions_var)
         self.extensions_entry.grid(
-            row=3, column=1, sticky="ew", padx=(8, 0), pady=(8, 0)
+            row=4, column=1, sticky="ew", padx=(8, 0), pady=(8, 0)
         )
 
         ttk.Label(options, text="覆盖表").grid(
-            row=4, column=0, sticky="w", pady=(4, 0)
+            row=5, column=0, sticky="w", pady=(4, 0)
         )
         self.overrides_entry = ttk.Entry(options, textvariable=self.overrides_var)
         self.overrides_entry.grid(
-            row=4, column=1, sticky="ew", padx=(8, 0), pady=(4, 0)
+            row=5, column=1, sticky="ew", padx=(8, 0), pady=(4, 0)
         )
         overrides_buttons = ttk.Frame(options)
-        overrides_buttons.grid(row=4, column=2, sticky="e", padx=(8, 0), pady=(4, 0))
+        overrides_buttons.grid(row=5, column=2, sticky="e", padx=(8, 0), pady=(4, 0))
         self.overrides_browse = ttk.Button(
             overrides_buttons, text="选择...", command=self._choose_overrides
         )
@@ -232,7 +240,7 @@ class AudioRenamerApp:
             options,
             text="覆盖表是可选的 JSON，例如 {\"チルノ\": \"Cirno\"}；留空则使用内置表。",
             foreground="#666666",
-        ).grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ).grid(row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
         # Action buttons.
         actions = ttk.Frame(outer)
@@ -269,7 +277,7 @@ class AudioRenamerApp:
             self.folder_button,
             self.recursive_check,
             self.no_loanwords_check,
-            self.keep_original_check,
+            self.format_entry,
             self.extensions_entry,
             self.overrides_entry,
             self.overrides_browse,
@@ -329,7 +337,7 @@ class AudioRenamerApp:
             self.folder_var,
             self.recursive_var,
             self.no_loanwords_var,
-            self.keep_original_var,
+            self.format_var,
             self.extensions_var,
             self.overrides_var,
         ):
@@ -422,6 +430,13 @@ class AudioRenamerApp:
             messagebox.showerror("覆盖表无效", f"覆盖表不存在：\n{overrides_text}")
             return
 
+        output_format = self.format_var.get().strip()
+        try:
+            validate_output_format(output_format)
+        except ValueError as exc:
+            messagebox.showerror("输出格式无效", str(exc))
+            return
+
         self._clear_rows()
         self._set_busy(True)
         self._set_status("正在扫描并转换文件名……首次运行需要加载词典，请稍候。")
@@ -431,7 +446,7 @@ class AudioRenamerApp:
             self.recursive_var.get(),
             extensions,
             self.no_loanwords_var.get(),
-            self.keep_original_var.get(),
+            output_format,
             overrides_text,
         )
         threading.Thread(target=self._scan_worker, args=args, daemon=True).start()
@@ -442,13 +457,13 @@ class AudioRenamerApp:
         recursive: bool,
         extensions: set[str],
         no_loanwords: bool,
-        keep_original: bool,
+        output_format: str,
         overrides_text: str,
     ) -> None:
         try:
             converter = self._get_converter(overrides_text, no_loanwords)
             rows = build_preview_rows(
-                folder, recursive, extensions, converter, keep_original
+                folder, recursive, extensions, converter, output_format
             )
             self.queue.put(("scan_done", (rows, None)))
         except Exception as exc:
@@ -499,7 +514,7 @@ class AudioRenamerApp:
         self._set_status(f"正在重命名 {len(rows)} 个文件……")
         threading.Thread(
             target=self._rename_worker,
-            args=(rows, log_path, self.keep_original_var.get()),
+            args=(rows, log_path, self.format_var.get().strip()),
             daemon=True,
         ).start()
 
@@ -507,7 +522,7 @@ class AudioRenamerApp:
         self,
         rows: list[PreviewRow],
         log_path: Path,
-        keep_original: bool,
+        output_format: str,
     ) -> None:
         renamed = 0
         failed = 0
@@ -529,7 +544,7 @@ class AudioRenamerApp:
                         target = unique_target(target)
                     row.source.rename(target)
                     record = make_history_record(
-                        row.source, target, keep_original, log_path.parent
+                        row.source, target, output_format, log_path.parent
                     )
                     history_file.write(json.dumps(record, ensure_ascii=False) + "\n")
                     history_file.flush()
