@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import unittest
 
-from rename_audio import Converter, validate_output_format
+from rename_audio import (
+    OUTPUT_FORMAT_PRESETS,
+    Converter,
+    validate_output_format,
+)
 
 
 class OutputFormatTests(unittest.TestCase):
@@ -47,6 +51,17 @@ class OutputFormatTests(unittest.TestCase):
         self.check(
             "{original}",
             "チルノのパーフェクトさんすう教室 - miko.flac",
+        )
+
+    def test_presets(self) -> None:
+        self.assertEqual(
+            OUTPUT_FORMAT_PRESETS,
+            (
+                "{kanji}{roman}",
+                "{kanji} {roman}",
+                "{kanji}{Roman}",
+                "{kanji}{roman} ({original})",
+            ),
         )
 
     def test_invalid_formats(self) -> None:

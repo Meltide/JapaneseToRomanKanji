@@ -52,6 +52,13 @@ DEFAULT_EXTENSIONS = (
 
 DEFAULT_OUTPUT_FORMAT = "{kanji}{roman}"
 
+OUTPUT_FORMAT_PRESETS = (
+    "{kanji}{roman}",
+    "{kanji} {roman}",
+    "{kanji}{Roman}",
+    "{kanji}{roman} ({original})",
+)
+
 FORMAT_TOKEN_RE = re.compile(r"\{(kanji|roman|Roman|original)\}")
 FORMAT_CONTENT_RE = re.compile(r"\{(?:kanji|roman|Roman)\}")
 FORMAT_UNKNOWN_RE = re.compile(r"\{[^{}]+\}")

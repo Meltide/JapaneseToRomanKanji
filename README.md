@@ -106,7 +106,14 @@ python rename_audio.py "D:\Music\东方" --recursive --apply
 python rename_audio.py "D:\Music\东方" --format "{kanji}{roman} ({original})" --apply
 ```
 
-GUI 的「输出格式」输入框使用同样的语法。占位符决定保留哪些部分以及汉字/罗马音之间的分隔方式，不会改变原曲名中的先后顺序。
+GUI 的「输出格式」下拉框内置以下模板，选项文字中会带上示例预览；下拉框右侧有「预览」标签和一个只读预览框，实时显示当前格式对示例文件名的完整效果。也可以直接输入自定义格式：
+
+- `{kanji}{roman}`
+- `{kanji} {roman}`
+- `{kanji}{Roman}`
+- `{kanji}{roman} ({original})`
+
+占位符决定保留哪些部分以及汉字/罗马音之间的分隔方式，不会改变原曲名中的先后顺序。
 
 ### 更改记录与还原
 

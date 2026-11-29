@@ -20,6 +20,7 @@ from tkinter import filedialog, font as tkfont, messagebox, ttk
 from rename_audio import (
     DEFAULT_EXTENSIONS,
     DEFAULT_OUTPUT_FORMAT,
+    OUTPUT_FORMAT_PRESETS,
     Converter,
     default_history_path,
     iter_audio_files,
@@ -29,6 +30,10 @@ from rename_audio import (
     unique_target,
     validate_output_format,
 )
+
+
+PREVIEW_SOURCE = "チルノのパーフェクトさんすう教室 - miko.flac"
+PREVIEW_SHORT_SOURCE = "チルノのパーフェクトさんすう教室.flac"
 
 
 @dataclass
@@ -116,13 +121,21 @@ class AudioRenamerApp:
         self.closing = False
         self.queue: queue.Queue = queue.Queue()
 
-        self.converter: Converter | None = None
+        self.preview_converter: Converter | None = None
+        try:
+            self.preview_converter = Converter()
+        except Exception:
+            # The scan will show the real loading error if conversion is used.
+            pass
+        self.converter: Converter | None = self.preview_converter
         self.converter_key = ""
+        self._format_choices: dict[str, str] = {}
 
         self.folder_var = tk.StringVar()
         self.recursive_var = tk.BooleanVar(value=False)
         self.no_loanwords_var = tk.BooleanVar(value=False)
         self.format_var = tk.StringVar(value=DEFAULT_OUTPUT_FORMAT)
+        self.format_preview_var = tk.StringVar(value="")
         self.extensions_var = tk.StringVar(value=",".join(DEFAULT_EXTENSIONS))
         self.overrides_var = tk.StringVar()
         self.status_var = tk.StringVar(value="请选择音频文件夹，然后点击「扫描预览」。")
@@ -134,6 +147,7 @@ class AudioRenamerApp:
         self._build_ui()
         self._bind_changes()
         self._update_buttons()
+        self._refresh_format_preview()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.report_callback_exception = self._report_callback_exception
         self.root.after(100, self._poll_queue)
@@ -157,6 +171,42 @@ class AudioRenamerApp:
             pass
         style.configure("Treeview", rowheight=25)
         style.configure("Accent.TButton", font=("Microsoft YaHei UI", 10, "bold"))
+
+    def _preview_text(self, source: str, output_format: str) -> str:
+        if self.preview_converter is None:
+            return "（无法加载预览）"
+        try:
+            self.preview_converter.use_loanwords = not self.no_loanwords_var.get()
+            return self.preview_converter.convert_filename(source, output_format)
+        except Exception as exc:
+            return f"（格式错误：{exc}）"
+
+    def _on_format_selected(self, _event=None) -> None:
+        selected = self.format_var.get()
+        preset = self._format_choices.get(selected)
+        if preset is not None:
+            self.format_var.set(preset)
+            self._refresh_format_preview()
+
+    def _refresh_format_preview(self) -> None:
+        output_format = self.format_var.get().strip()
+        try:
+            validate_output_format(output_format)
+        except ValueError:
+            self.format_preview_var.set("格式无效")
+            return
+        if self.preview_converter is None:
+            self.format_preview_var.set("无法加载转换器")
+            return
+        try:
+            self.preview_converter.use_loanwords = not self.no_loanwords_var.get()
+            preview = self.preview_converter.convert_filename(
+                PREVIEW_SOURCE, output_format
+            )
+        except Exception as exc:
+            self.format_preview_var.set(f"格式错误（{exc}）")
+            return
+        self.format_preview_var.set(preview)
 
     def _build_ui(self) -> None:
         outer = ttk.Frame(self.root, padding=12)
@@ -197,10 +247,39 @@ class AudioRenamerApp:
         ttk.Label(options, text="输出格式").grid(
             row=2, column=0, sticky="w", pady=(8, 0)
         )
-        self.format_entry = ttk.Entry(options, textvariable=self.format_var)
-        self.format_entry.grid(
+        format_frame = ttk.Frame(options)
+        format_frame.grid(
             row=2, column=1, columnspan=2, sticky="ew", padx=(8, 0), pady=(8, 0)
         )
+        format_frame.columnconfigure(0, weight=2)
+        format_frame.columnconfigure(2, weight=3)
+
+        choices: list[str] = []
+        for preset in OUTPUT_FORMAT_PRESETS:
+            preview = self._preview_text(PREVIEW_SHORT_SOURCE, preset)
+            display = f"{preset}   →   {preview}"
+            self._format_choices[display] = preset
+            choices.append(display)
+
+        self.format_combo = ttk.Combobox(
+            format_frame,
+            textvariable=self.format_var,
+            values=tuple(choices),
+            state="normal",
+            width=42,
+        )
+        self.format_combo.grid(row=0, column=0, sticky="ew")
+        self.format_combo.bind("<<ComboboxSelected>>", self._on_format_selected)
+        self.format_preview_label = ttk.Label(format_frame, text="预览")
+        self.format_preview_label.grid(
+            row=0, column=1, sticky="w", padx=(8, 4)
+        )
+        self.format_preview_entry = ttk.Entry(
+            format_frame,
+            textvariable=self.format_preview_var,
+            state="readonly",
+        )
+        self.format_preview_entry.grid(row=0, column=2, sticky="ew")
         ttk.Label(
             options,
             text=(
@@ -277,7 +356,7 @@ class AudioRenamerApp:
             self.folder_button,
             self.recursive_check,
             self.no_loanwords_check,
-            self.format_entry,
+            self.format_combo,
             self.extensions_entry,
             self.overrides_entry,
             self.overrides_browse,
@@ -342,6 +421,12 @@ class AudioRenamerApp:
             self.overrides_var,
         ):
             var.trace_add("write", lambda *_: self._mark_stale())
+        self.format_var.trace_add(
+            "write", lambda *_: self._refresh_format_preview()
+        )
+        self.no_loanwords_var.trace_add(
+            "write", lambda *_: self._refresh_format_preview()
+        )
 
     # -- state helpers ------------------------------------------------------
 
